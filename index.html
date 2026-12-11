@@ -650,7 +650,8 @@ function decode(str){
 let hashTimer=null;
 function syncHash(){clearTimeout(hashTimer);hashTimer=setTimeout(()=>{
   history.replaceState(null,'','#'+encode())},350)}
-function shareURL(){return location.origin+location.pathname+'#'+encode()}
+const SHARE_BASE=/(^|\.)itch\.(io|zone)$/.test(location.hostname)?"https://kurimob-cmd.github.io/ZenGarden/":location.origin+location.pathname;/* itch iframe: share links point to GitHub Pages */
+function shareURL(){return SHARE_BASE+'#'+encode()}
 $('#copyLink').onclick=async()=>{try{await navigator.clipboard.writeText(shareURL());toast('Link copied — your garden is inside it')}catch(e){prompt('Copy this link:',shareURL())}};
 $('#shareX').onclick=()=>{
   const text='I raked a zen garden 🪨 枯山水\n'+shareURL();
