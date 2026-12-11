@@ -65,6 +65,14 @@
   <button data-preset="empty">Empty</button>
 </div>
 <div class="bar">
+  <span class="lbl">LIGHT</span>
+  <button data-time="morning" class="time">🌅 Morning</button>
+  <button data-time="day" class="time on">☀️ Day</button>
+  <button data-time="evening" class="time">🌇 Evening</button>
+  <button data-time="night" class="time">🌙 Night</button>
+  <button data-time="auto" class="time">🔄 Auto</button>
+</div>
+<div class="bar">
   <button id="sound">🎵 BGM: off</button>
   <button id="savePng">💾 Save PNG</button>
   <button id="saveWall">📱 Wallpaper</button>
@@ -109,7 +117,7 @@ function tileMirrored(c,img,tw,th){
     c.drawImage(img,0,0,tw,th);c.restore();
   }
 }
-let state={sand:'white',shape:'rect',stones:[],grooves:[]};
+let state={sand:'white',shape:'rect',stones:[],grooves:[],time:'day'};
 let tool="rake",histStack=[];
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
@@ -122,8 +130,147 @@ function gardenPath(c){
   else if(state.shape==='round'){c.roundRect(26,26,W-52,H-52,120)}
   else{c.roundRect(26,26,W-52,H-52,18)}
 }
-function draw(c,scale){
-  c.save();c.scale(scale,scale);
+
+// ---- heightmap sand simulation ----
+// Sand height is simulated on a Float32Array grid. Grooves in `state` remain
+// the shareable trajectory data; the heightmap is rebuilt from them.
+const HW=450,HH=310,HX=HW/W,HY=HH/H;
+const height=new Float32Array(HW*HH);
+const shadeCv=document.createElement('canvas');shadeCv.width=HW;shadeCv.height=HH;
+const shadeCtx=shadeCv.getContext('2d');
+const shadeImg=shadeCtx.createImageData(HW,HH);
+let heightDirty=true, relaxFrames=0;
+const LIGHTS={
+  morning:{az:-2.25,el:.42,color:[255,214,170],amb:.62,inten:1.15,shadow:46,shadowA:.34,tint:'brightness(.96) sepia(.18)'},
+  day:{az:-.7,el:1.05,color:[255,250,235],amb:.78,inten:.95,shadow:20,shadowA:.30,tint:'none'},
+  evening:{az:.55,el:.34,color:[255,166,110],amb:.55,inten:1.25,shadow:58,shadowA:.38,tint:'brightness(.92) sepia(.35) saturate(1.1)'},
+  night:{az:2.4,el:.8,color:[170,195,255],amb:.34,inten:.8,shadow:30,shadowA:.30,tint:'brightness(.55) saturate(.6) hue-rotate(12deg)'}
+};
+let autoPhase=.32; // 0..1 across morning->day->evening->night
+function currentLight(){
+  if(state.time!=='auto')return LIGHTS[state.time]||LIGHTS.day;
+  const keys=['morning','day','evening','night'];
+  const f=autoPhase*4,i=Math.floor(f)%4,j=(i+1)%4,t=f-Math.floor(f);
+  const A=LIGHTS[keys[i]],B=LIGHTS[keys[j]],L={};
+  for(const k of['az','el','amb','inten','shadow','shadowA'])L[k]=A[k]+(B[k]-A[k])*t;
+  // azimuth wrap-safe-ish: presets chosen so linear path sweeps the sky
+  L.color=A.color.map((c,n)=>Math.round(c+(B.color[n]-c)*t));
+  L.tint=t<.5?A.tint:B.tint;
+  return L;
+}
+function stamp(cx,cy,sigma,amt){
+  const hx=cx*HX,hy=cy*HY,sx=Math.max(1,sigma*HX),sy=Math.max(1,sigma*HY);
+  const rx=Math.ceil(sx*2.6),ry=Math.ceil(sy*2.6);
+  const x0=Math.max(1,Math.floor(hx-rx)),x1=Math.min(HW-2,Math.ceil(hx+rx));
+  const y0=Math.max(1,Math.floor(hy-ry)),y1=Math.min(HH-2,Math.ceil(hy+ry));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const dx=(x-hx)/sx,dy=(y-hy)/sy,d2=dx*dx+dy*dy;
+    if(d2>6.8)continue;
+    const idx=y*HW+x;
+    height[idx]=Math.max(-1.7,Math.min(1.7,height[idx]+amt*Math.exp(-d2*.5)));
+  }
+}
+function rakeSegment(a,b){
+  let dx=b[0]-a[0],dy=b[1]-a[1];const len=Math.hypot(dx,dy);
+  if(len<.5)return;dx/=len;dy/=len;
+  const px=-dy,py=dx,steps=Math.max(1,Math.round(len/3));
+  for(let i=0;i<=steps;i++){
+    const cx=a[0]+(b[0]-a[0])*i/steps,cy=a[1]+(b[1]-a[1])*i/steps;
+    for(let o=-26;o<=26;o+=13){
+      const tx=cx+px*o,ty=cy+py*o;
+      stamp(tx,ty,2.4,-.075);                    // groove dug by the tooth
+      stamp(tx+px*6.5,ty+py*6.5,2.8,.038);      // sand piled on both sides
+      stamp(tx-px*6.5,ty-py*6.5,2.8,.038);
+    }
+  }
+  relaxRegion(Math.min(a[0],b[0])-48,Math.min(a[1],b[1])-48,Math.max(a[0],b[0])+48,Math.max(a[1],b[1])+48,2);
+  heightDirty=true;
+}
+function ringGrooves(g){
+  for(let r=g.r;r<g.r+64;r+=13){
+    const steps=Math.max(24,Math.round(2*Math.PI*r/3));
+    for(let i=0;i<steps;i++){
+      const th=i/steps*Math.PI*2,co=Math.cos(th),si=Math.sin(th);
+      const x=g.x+co*r,y=g.y+si*r*.82;
+      stamp(x,y,2.4,-.075);
+      stamp(g.x+co*(r+6.5),g.y+si*(r+6.5)*.82,2.8,.038);
+      stamp(g.x+co*(r-6.5),g.y+si*(r-6.5)*.82,2.8,.038);
+    }
+  }
+  relaxRegion(g.x-g.r-90,g.y-g.r-90,g.x+g.r+90,g.y+g.r+90,2);
+  heightDirty=true;
+}
+function smoothStamp(x,y){
+  const hx=x*HX,hy=y*HY,rad=46*HX;
+  const x0=Math.max(1,Math.floor(hx-rad)),x1=Math.min(HW-2,Math.ceil(hx+rad));
+  const y0=Math.max(1,Math.floor(hy-rad)),y1=Math.min(HH-2,Math.ceil(hy+rad));
+  for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){
+    const d=Math.hypot(xx-hx,(yy-hy)/HY*HX)/rad;
+    if(d>1)continue;
+    const f=.55*(.5+.5*Math.cos(d*Math.PI));
+    const idx=yy*HW+xx;height[idx]*=(1-f);
+  }
+  heightDirty=true;
+}
+function relaxRegion(gx0,gy0,gx1,gy1,iters){
+  const x0=Math.max(1,Math.floor(gx0*HX)),x1=Math.min(HW-2,Math.ceil(gx1*HX));
+  const y0=Math.max(1,Math.floor(gy0*HY)),y1=Math.min(HH-2,Math.ceil(gy1*HY));
+  if(x1<=x0||y1<=y0)return;
+  const tmp=new Float32Array((x1-x0+1)*(y1-y0+1)),tw=x1-x0+1;
+  for(let it=0;it<iters;it++){
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+      const idx=y*HW+x,h=height[idx];
+      const avg=(height[idx-1]+height[idx+1]+height[idx-HW]+height[idx+HW])*.25;
+      // steep slopes collapse toward their neighbours; gentle relief stays
+      tmp[(y-y0)*tw+(x-x0)]=Math.abs(h-avg)>.16?h+(avg-h)*.22:h;
+    }
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)height[y*HW+x]=tmp[(y-y0)*tw+(x-x0)];
+  }
+  heightDirty=true;
+}
+function stoneMound(st){
+  const steps=Math.max(20,Math.round(2*Math.PI*st.r/4));
+  for(let i=0;i<steps;i++){
+    const th=i/steps*Math.PI*2;
+    stamp(st.x+Math.cos(th)*st.r*1.02,st.y+Math.sin(th)*st.r*.86,7,.05);
+  }
+}
+function rebuildHeight(){
+  height.fill(0);
+  for(const g of state.grooves){
+    if(g.t==='r')ringGrooves(g);
+    else if(g.t==='s'){for(const p of g.p)smoothStamp(p[0],p[1])}
+    else for(let i=1;i<g.p.length;i++)rakeSegment(g.p[i-1],g.p[i]);
+  }
+  for(const st of state.stones)stoneMound(st);
+  relaxRegion(0,0,W,H,3);
+  heightDirty=true;
+}
+function computeShading(){
+  const L=currentLight();
+  const lx=Math.cos(L.az)*Math.cos(L.el),ly=Math.sin(L.az)*Math.cos(L.el),lz=Math.sin(L.el);
+  const d=shadeImg.data,strength=2.6;
+  for(let y=0;y<HH;y++)for(let x=0;x<HW;x++){
+    const idx=y*HW+x;
+    const hl=height[y*HW+Math.max(0,x-1)],hr=height[y*HW+Math.min(HW-1,x+1)];
+    const hu=height[Math.max(0,y-1)*HW+x],hd=height[Math.min(HH-1,y+1)*HW+x];
+    let nx=(hl-hr)*strength,ny=(hu-hd)*strength,nz=1;
+    const nl=Math.hypot(nx,ny,nz);nx/=nl;ny/=nl;nz/=nl;
+    const diff=Math.max(0,nx*lx+ny*ly+nz*lz);
+    const flat=Math.sin(L.el); // diffuse of level sand, as neutral point
+    let v=(diff-flat)*L.inten;                 // >0 lit slope, <0 shaded slope
+    v-=Math.max(0,-height[idx])*.16;          // groove depth AO
+    v+=Math.max(0,height[idx])*.05;
+    const o=idx*4;
+    if(v>=0){d[o]=L.color[0]*.45+140;d[o+1]=L.color[1]*.45+140;d[o+2]=L.color[2]*.45+140;d[o+3]=Math.min(150,v*250)}
+    else{d[o]=26;d[o+1]=24;d[o+2]=34;d[o+3]=Math.min(215,-v*360)}
+  }
+  shadeCtx.putImageData(shadeImg,0,0);
+  heightDirty=false;
+}
+const bgCv=document.createElement('canvas');bgCv.width=W;bgCv.height=H;
+let bgKey='';
+function drawBackground(c){
   const S=SANDS[state.sand];
   // wooden frame from photo texture
   c.fillStyle=S.frame;c.fillRect(0,0,W,H);
@@ -148,30 +295,26 @@ function draw(c,scale){
   const lg=c.createLinearGradient(0,0,W,H);
   lg.addColorStop(0,'rgba(255,246,220,.16)');lg.addColorStop(.5,'rgba(255,255,255,0)');lg.addColorStop(1,'rgba(40,32,18,.14)');
   c.fillStyle=lg;c.fillRect(0,0,W,H);
-  // grooves
-  for(const g of state.grooves){
-    if(g.t==='r'){ // rings
-      for(let r=g.r;r<g.r+64;r+=13){
-        c.beginPath();c.ellipse(g.x,g.y,r,r*.82,0,0,Math.PI*2);
-        c.strokeStyle='rgba(255,255,248,.75)';c.lineWidth=3.6;c.stroke();
-        c.beginPath();c.ellipse(g.x,g.y+3,r,r*.82,0,0,Math.PI*2);
-        c.strokeStyle='rgba(66,54,36,.55)';c.lineWidth=3;c.stroke();
-      }
-    }else{ // rake stroke: 5 parallel lines
-      const pts=g.p;if(pts.length<2)continue;
-      for(let o=-26;o<=26;o+=13){
-        for(const [col,dy,lw] of [['rgba(66,54,36,.50)',3,3.2],['rgba(255,255,248,.72)',-1.6,3.4],['rgba(120,102,70,.35)',.8,1.6]]){
-          c.beginPath();c.strokeStyle=col;c.lineWidth=lw;c.lineJoin=c.lineCap='round';
-          pts.forEach((p,i)=>{
-            const q=pts[Math.min(i+1,pts.length-1)],pr=pts[Math.max(i-1,0)];
-            let dx=q[0]-pr[0],dyv=q[1]-pr[1];const L=Math.hypot(dx,dyv)||1;dx/=L;dyv/=L;
-            const x=p[0]-dyv*o,y=p[1]+dx*o+dy;
-            i?c.lineTo(x,y):c.moveTo(x,y);
-          });c.stroke();
-        }
-      }
-    }
-  }
+  c.restore();
+}
+function draw(c,scale){
+  c.save();c.scale(scale,scale);
+  const S=SANDS[state.sand];
+  const key=state.sand+'|'+state.shape+'|'+texReady;
+  if(key!==bgKey){bgKey=key;const b=bgCv.getContext('2d');b.clearRect(0,0,W,H);drawBackground(b)}
+  c.drawImage(bgCv,0,0);
+  gardenPath(c);c.save();c.clip();
+  // heightmap shading (normal-mapped sand relief)
+  if(heightDirty)computeShading();
+  c.save();c.imageSmoothingEnabled=true;
+  c.drawImage(shadeCv,0,0,W,H);
+  c.restore();
+  // ambient light wash for time of day
+  const L=currentLight();
+  c.fillStyle=`rgba(${L.color[0]},${L.color[1]},${L.color[2]},${(1-L.amb)*.22})`;
+  c.globalCompositeOperation=L.amb<.5?'multiply':'overlay';
+  c.fillRect(0,0,W,H);c.globalCompositeOperation='source-over';
+  if(L.amb<.6){c.fillStyle=`rgba(14,20,46,${(.6-L.amb)*.85})`;c.fillRect(0,0,W,H)}
   // stones
   for(const st of state.stones)drawStone(c,st);
   // sand grain overlay to integrate grooves/stones into the texture
@@ -192,15 +335,17 @@ function drawStone(c,st){
   const {x,y,r,seed:sd}=st;
   const img=TEX.stones[Math.abs(sd)%4];
   c.save();c.translate(x,y);
-  // soft drop shadow
-  c.beginPath();c.ellipse(r*.14,r*.52,r*1.25,r*.32,0,0,Math.PI*2);
-  c.fillStyle='rgba(45,38,24,.38)';
-  c.shadowColor='rgba(45,38,24,.55)';c.shadowBlur=16;c.fill();c.shadowBlur=0;
+  // drop shadow cast away from the light
+  const L=currentLight();
+  const shx=-Math.cos(L.az)*L.shadow*(r/40),shy=-Math.sin(L.az)*L.shadow*(r/40)*.55+r*.34;
+  c.beginPath();c.ellipse(shx,shy,r*1.3,r*.34,L.az*.25,0,Math.PI*2);
+  c.fillStyle=`rgba(35,30,22,${L.shadowA})`;
+  c.shadowColor=`rgba(35,30,22,${L.shadowA+.15})`;c.shadowBlur=18;c.fill();c.shadowBlur=0;
   if(img&&img.complete&&img.naturalWidth){
     const w=r*3.15,h=w*img.naturalHeight/img.naturalWidth;
     const flip=(Math.abs(sd>>3)%2)?-1:1;
     const rot=((Math.abs(sd>>5)%7)-3)*0.022;
-    c.rotate(rot);c.scale(flip,1);
+    c.rotate(rot);c.scale(flip,1);try{c.filter=L.tint}catch(e){}
     c.drawImage(img,-w/2,-h*0.78,w,h);
   }else{
     c.beginPath();c.ellipse(0,-r*.2,r,r*.8,0,0,Math.PI*2);
@@ -396,38 +541,48 @@ cv.addEventListener('pointerdown',e=>{
   if(tool==='stone'){
     const s=stoneAt(x,y);
     if(s){dragStone=s;pushHist();
-      longTimer=setTimeout(()=>{state.stones=state.stones.filter(q=>q!==s);dragStone=null;render();syncHash();toast('Stone removed')},650);
+      longTimer=setTimeout(()=>{state.stones=state.stones.filter(q=>q!==s);dragStone=null;rebuildHeight();render();syncHash();toast('Stone removed')},650);
     }else{pushHist();const ns={x:Math.round(x),y:Math.round(y),r:34+Math.random()*22,seed:Math.floor(Math.random()*1e9)};
-      state.stones.push(ns);dragStone=ns;stoneKnock(true);render();syncHash()}
+      state.stones.push(ns);dragStone=ns;stoneKnock(true);rebuildHeight();render();syncHash()}
   }else if(tool==='rings'){
     pushHist();const s=stoneAt(x,y);
-    state.grooves.push({t:'r',x:Math.round(s?s.x:x),y:Math.round(s?s.y:y),r:s?Math.round(s.r+16):34});
+    const g={t:'r',x:Math.round(s?s.x:x),y:Math.round(s?s.y:y),r:s?Math.round(s.r+16):34};
+    state.grooves.push(g);ringGrooves(g);
     render();syncHash();
   }else if(tool==='rake'){
     pushHist();cur={t:'k',p:[[Math.round(x),Math.round(y)]]};state.grooves.push(cur);
   }else if(tool==='smooth'){
-    pushHist();smoothAt(x,y);cur='smooth';
+    pushHist();cur={t:'s',p:[[Math.round(x),Math.round(y)]]};state.grooves.push(cur);smoothStamp(x,y);render();
   }
 });
 cv.addEventListener('pointermove',e=>{
   const[x,y]=pos(e);
   if(downPos&&Math.hypot(x-downPos[0],y-downPos[1])>8)clearTimeout(longTimer);
   if(dragStone){dragStone.x=Math.round(x);dragStone.y=Math.round(y);render();return}
-  if(cur&&cur!=='smooth'){
+  if(cur){
     const last=cur.p[cur.p.length-1];
-    sandSound(x,y);if(Math.hypot(x-last[0],y-last[1])>7){cur.p.push([Math.round(x),Math.round(y)]);render()}
-  }else if(cur==='smooth'){smoothAt(x,y);sandSound(x,y)}
+    sandSound(x,y);
+    if(Math.hypot(x-last[0],y-last[1])>6){
+      const np=[Math.round(x),Math.round(y)];
+      if(cur.t==='s'){ // interpolate smooth stamps along the stroke
+        const n=Math.max(1,Math.round(Math.hypot(np[0]-last[0],np[1]-last[1])/14));
+        for(let i=1;i<=n;i++)smoothStamp(last[0]+(np[0]-last[0])*i/n,last[1]+(np[1]-last[1])*i/n);
+      }else rakeSegment(last,np);
+      cur.p.push(np);render();
+    }
+  }
 });
 function endPointer(e){
   clearTimeout(longTimer);sandStop();
-  if(dragStone){dragStone=null;stoneKnock(false);syncHash()}
-  if(cur&&cur!=='smooth'&&cur.p.length<2)state.grooves=state.grooves.filter(g=>g!==cur);
+  if(dragStone){dragStone=null;stoneKnock(false);rebuildHeight();syncHash()}
+  if(cur&&cur.p.length<2&&cur.t==='k')state.grooves=state.grooves.filter(g=>g!==cur);
+  if(cur)relaxFrames=14; // sand keeps settling briefly after the stroke
   cur=null;downPos=null;render();syncHash();
 }
 cv.addEventListener('pointerup',endPointer);
 cv.addEventListener('pointercancel',endPointer);
 cv.addEventListener('dblclick',e=>{const[x,y]=pos(e);const s=stoneAt(x,y);
-  if(s){pushHist();state.stones=state.stones.filter(q=>q!==s);render();syncHash();toast('Stone removed')}});
+  if(s){pushHist();state.stones=state.stones.filter(q=>q!==s);rebuildHeight();render();syncHash();toast('Stone removed')}});
 function smoothAt(x,y){
   const before=state.grooves.length;
   state.grooves=state.grooves.filter(g=>{
@@ -440,12 +595,14 @@ function smoothAt(x,y){
 $$('#tools [data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;$$('#tools [data-tool]').forEach(q=>q.classList.toggle('on',q===b))});
 $$('.sand').forEach(b=>b.onclick=()=>{pushHist();state.sand=b.dataset.sand;$$('.sand').forEach(q=>q.classList.toggle('on',q===b));render();syncHash()});
 $('#shape').onchange=e=>{pushHist();state.shape=e.target.value;render();syncHash()};
-$('#undo').onclick=()=>{const h=histStack.pop();if(h){state=JSON.parse(h);applyUI();render();syncHash()}};
-$('#clear').onclick=()=>{pushHist();state.grooves=[];render();syncHash();toast('Sand smoothed')};
+$('#undo').onclick=()=>{const h=histStack.pop();if(h){state=JSON.parse(h);applyUI();rebuildHeight();render();syncHash()}};
+$('#clear').onclick=()=>{pushHist();state.grooves=[];rebuildHeight();render();syncHash();toast('Sand smoothed')};
 function applyUI(){
   $$('.sand').forEach(q=>q.classList.toggle('on',q.dataset.sand===state.sand));
+  $$('.time').forEach(q=>q.classList.toggle('on',q.dataset.time===state.time));
   $('#shape').value=state.shape;
 }
+$$('.time').forEach(b=>b.onclick=()=>{state.time=b.dataset.time;heightDirty=true;applyUI();render();syncHash()});
 // ---- presets ----
 const PRESETS={
   ryoanji:{sand:'white',shape:'rect',
@@ -461,27 +618,27 @@ const PRESETS={
 };
 $$('[data-preset]').forEach(b=>b.onclick=()=>{
   pushHist();const p=PRESETS[b.dataset.preset];
-  state={sand:p.sand,shape:p.shape,
+  state={sand:p.sand,shape:p.shape,time:state.time,
     stones:p.stones.map(([x,y,r],i)=>({x,y,r,seed:1234+i*777})),
     grooves:p.rings.map(([x,y,r])=>({t:'r',x,y,r}))};
   if(b.dataset.preset==='stream'){ // flowing rake lines
     for(let i=0;i<3;i++){const pts=[];for(let x=80;x<=820;x+=40)pts.push([x,300+i*46+Math.sin(x/130+i)*34]);
       state.grooves.push({t:'k',p:pts})}
   }
-  applyUI();render();syncHash();
+  applyUI();rebuildHeight();render();syncHash();
 });
 // ---- share / save ----
 function encode(){
-  const slim={s:state.sand,h:state.shape,
+  const slim={s:state.sand,h:state.shape,t:state.time,
     st:state.stones.map(s=>[s.x,s.y,Math.round(s.r),s.seed%100000]),
-    g:state.grooves.map(g=>g.t==='r'?['r',g.x,g.y,g.r]:['k',g.p])};
+    g:state.grooves.map(g=>g.t==='r'?['r',g.x,g.y,g.r]:[g.t,g.p])};
   return btoa(unescape(encodeURIComponent(JSON.stringify(slim)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decode(str){
   const j=JSON.parse(decodeURIComponent(escape(atob(str.replace(/-/g,'+').replace(/_/g,'/')))));
-  return{sand:j.s||'white',shape:j.h||'rect',
+  return{sand:j.s||'white',shape:j.h||'rect',time:j.t||'day',
     stones:(j.st||[]).map(([x,y,r,seed])=>({x,y,r,seed})),
-    grooves:(j.g||[]).map(g=>g[0]==='r'?{t:'r',x:g[1],y:g[2],r:g[3]}:{t:'k',p:g[1]})};
+    grooves:(j.g||[]).map(g=>g[0]==='r'?{t:'r',x:g[1],y:g[2],r:g[3]}:{t:g[0],p:g[1]})};
 }
 let hashTimer=null;
 function syncHash(){clearTimeout(hashTimer);hashTimer=setTimeout(()=>{
@@ -511,11 +668,27 @@ if(location.hash.length>1){
   try{state=decode(location.hash.slice(1))}catch(e){}
 }else{
   const p=PRESETS.ryoanji;
-  state={sand:p.sand,shape:p.shape,
+  state={sand:p.sand,shape:p.shape,time:state.time,
     stones:p.stones.map(([x,y,r],i)=>({x,y,r,seed:1234+i*777})),
     grooves:p.rings.map(([x,y,r])=>({t:'r',x,y,r}))};
 }
-applyUI();render();
+applyUI();rebuildHeight();render();
+let lastFrame=performance.now(),fpsEMA=60;
+function frameLoop(now){
+  const dt=now-lastFrame;lastFrame=now;
+  if(dt>0&&dt<250)fpsEMA=fpsEMA*.92+(1000/dt)*.08;
+  let need=false;
+  if(state.time==='auto'){autoPhase=(autoPhase+dt/140000)%1;
+    if(now-(frameLoop._lastShade||0)>50){frameLoop._lastShade=now;heightDirty=true;need=true}}
+  if(relaxFrames>0){relaxFrames--;relaxRegion(0,0,W,H,1);need=true}
+  if(need)render();
+  requestAnimationFrame(frameLoop);
+}
+requestAnimationFrame(frameLoop);
+window.__zenDebug={get state(){return state},height,HW,HH,
+  stats(){let mn=1e9,mx=-1e9,sum=0;for(const v of height){if(v<mn)mn=v;if(v>mx)mx=v;sum+=v}
+    return{min:mn,max:mx,mean:sum/height.length,fps:Math.round(fpsEMA)}},
+  rebuild:rebuildHeight,render};
 </script>
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "6eab04615e0d4e8c944a2d7a89e90d4f"}'></script>
 </body>

@@ -6,6 +6,8 @@ A quiet zen sand garden in your browser. Rake grooves into the sand, place stone
 
 ## Features
 
+- **Heightmap sand** — the sand is a simulated height field (450×310). Raking digs real grooves and piles sand up on both sides; steep slopes collapse and settle on their own. Relief is normal-mapped, so light rakes across the grooves
+- **Light** — morning / day / evening / night, or Auto for a slow cycle. Sun angle, color and stone shadows all follow
 - **Rake** — drag to draw the classic parallel grooves, with a realistic sand-raking sound that follows your speed (pink noise + grain pulses, Web Audio synthesis, no audio files)
 - **Rings** — tap a stone (or anywhere) to draw concentric rings around it
 - **Stone** — tap to place, drag to move, long-press or double-tap to remove
