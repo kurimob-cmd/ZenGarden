@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Zen Garden — Rake Your Own Sand Garden</title>
 <meta name="description" content="A quiet zen sand garden in your browser. Rake grooves, place stones, draw rings around them, and share your garden as a link. Free, no sign-up.">
 <meta property="og:title" content="Zen Garden — Rake Your Own Sand Garden">
@@ -24,34 +24,39 @@
   button{font-family:inherit;font-size:15px;padding:9px 14px;border-radius:999px;border:1px solid #6b6250;background:#33382f;color:#ece5d3;cursor:pointer}
   button.on{background:#c8b280;color:#26241c;border-color:#c8b280;font-weight:700}
   button:active{transform:scale(.97)}
-  .lbl{width:100%;text-align:center;font-size:12px;letter-spacing:3px;color:#8f8468;margin-top:6px}
-  select{font-family:inherit;font-size:15px;padding:8px 10px;border-radius:999px;background:#33382f;color:#ece5d3;border:1px solid #6b6250}
+  .lbl{width:100%;text-align:center;font-size:12.5px;letter-spacing:3px;color:#b0a483;margin-top:6px}
+  select{font-family:inherit;font-size:16px;padding:8px 10px;border-radius:999px;background:#33382f;color:#ece5d3;border:1px solid #6b6250}
   #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#ece5d3;color:#26241c;padding:9px 18px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:.25s}
   #toast.show{opacity:1;transform:translateX(-50%)}
   footer{margin-top:22px;font-size:12.5px;color:#9a8f72;text-align:center;line-height:1.9;max-width:720px}
   footer a{color:#c8b280}
+
+:focus-visible{outline:3px solid #c8b280;outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+button,select{min-height:44px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <h1>枯山水<span class="en">ZEN GARDEN</span></h1>
 <div class="sub">Rake the sand. Place a stone. Breathe.</div>
-<div id="stage"><canvas id="garden" width="900" height="620"></canvas></div>
+<div id="stage"><canvas id="garden" width="900" height="620" role="img" aria-label="Zen sand garden. Drag to rake the sand, place stones and rings."></canvas></div>
 
 <div class="bar" id="tools">
-  <button data-tool="rake" class="on">🪮 Rake</button>
-  <button data-tool="rings">◎ Rings</button>
-  <button data-tool="stone">🪨 Stone</button>
-  <button data-tool="smooth">〰 Smooth</button>
+  <button data-tool="rake" class="on" aria-pressed="true">🪮 Rake</button>
+  <button data-tool="rings" aria-pressed="false">◎ Rings</button>
+  <button data-tool="stone" aria-pressed="false">🪨 Stone</button>
+  <button data-tool="smooth" aria-pressed="false">〰 Smooth</button>
   <button id="undo">↩ Undo</button>
   <button id="clear">Clear</button>
 </div>
 <div class="bar">
   <span class="lbl">SAND &amp; SHAPE</span>
-  <button data-sand="white" class="sand on">White sand</button>
-  <button data-sand="black" class="sand">Black sand</button>
-  <button data-sand="sakura" class="sand">Sakura</button>
-  <button data-sand="moss" class="sand">Moss</button>
-  <select id="shape">
+  <button data-sand="white" class="sand on" aria-pressed="true">White sand</button>
+  <button data-sand="black" class="sand" aria-pressed="false">Black sand</button>
+  <button data-sand="sakura" class="sand" aria-pressed="false">Sakura</button>
+  <button data-sand="moss" class="sand" aria-pressed="false">Moss</button>
+  <select id="shape" aria-label="Garden shape">
     <option value="rect">Rectangle garden</option>
     <option value="round">Rounded garden</option>
     <option value="circle">Round garden</option>
@@ -66,14 +71,14 @@
 </div>
 <div class="bar">
   <span class="lbl">LIGHT</span>
-  <button data-time="morning" class="time">🌅 Morning</button>
-  <button data-time="day" class="time on">☀️ Day</button>
-  <button data-time="evening" class="time">🌇 Evening</button>
-  <button data-time="night" class="time">🌙 Night</button>
-  <button data-time="auto" class="time">🔄 Auto</button>
+  <button data-time="morning" class="time" aria-pressed="false">🌅 Morning</button>
+  <button data-time="day" class="time on" aria-pressed="true">☀️ Day</button>
+  <button data-time="evening" class="time" aria-pressed="false">🌇 Evening</button>
+  <button data-time="night" class="time" aria-pressed="false">🌙 Night</button>
+  <button data-time="auto" class="time" aria-pressed="false">🔄 Auto</button>
 </div>
 <div class="bar">
-  <button id="sound">🎵 BGM: off</button>
+  <button id="sound" aria-pressed="false">🎵 BGM: off</button>
   <button id="savePng">💾 Save PNG</button>
   <button id="saveWall">📱 Wallpaper</button>
   <button id="copyLink">🔗 Copy link</button>
@@ -91,7 +96,7 @@
   <a href="https://kurimob-cmd.github.io/DarumaMaker/">Daruma Maker</a> (wish doll) ·
   <a href="https://kurimob-cmd.github.io/KingyoSukui/">Kingyo Sukui</a> (goldfish scooping) · <a href="https://kurimob-cmd.github.io/TaiyakiClicker/">Taiyaki Clicker</a> (idle clicker) · <a href="https://kurimob-cmd.github.io/BentoBuilder/">Bento Builder</a> (lunch box)
 </footer>
-<div id="toast"></div>
+<div id="toast" aria-live="polite"></div>
 
 <script>
 "use strict";
@@ -535,7 +540,7 @@ function bgmStep(){
 $('#sound').onclick=e=>{
   bgmOn=!bgmOn;
   e.target.textContent=bgmOn?'🎵 BGM: on':'🎵 BGM: off';
-  e.target.classList.toggle('on',bgmOn);
+  e.target.classList.toggle('on',bgmOn);e.target.setAttribute('aria-pressed',bgmOn);
   if(bgmOn){audio();templeBell();bgmTimer=setTimeout(bgmStep,1400)}
   else clearTimeout(bgmTimer);
 };
@@ -600,14 +605,14 @@ function smoothAt(x,y){
   if(state.grooves.length!==before)render();
 }
 // ---- tools / options ----
-$$('#tools [data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;$$('#tools [data-tool]').forEach(q=>q.classList.toggle('on',q===b))});
-$$('.sand').forEach(b=>b.onclick=()=>{pushHist();state.sand=b.dataset.sand;$$('.sand').forEach(q=>q.classList.toggle('on',q===b));render();syncHash()});
+$$('#tools [data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;$$('#tools [data-tool]').forEach(q=>{q.classList.toggle('on',q===b);q.setAttribute('aria-pressed',q===b)})});
+$$('.sand').forEach(b=>b.onclick=()=>{pushHist();state.sand=b.dataset.sand;$$('.sand').forEach(q=>{q.classList.toggle('on',q===b);q.setAttribute('aria-pressed',q===b)});render();syncHash()});
 $('#shape').onchange=e=>{pushHist();state.shape=e.target.value;render();syncHash()};
 $('#undo').onclick=()=>{const h=histStack.pop();if(h){state=JSON.parse(h);applyUI();rebuildHeight();render();syncHash()}};
 $('#clear').onclick=()=>{pushHist();state.grooves=[];rebuildHeight();render();syncHash();toast('Sand smoothed')};
 function applyUI(){
-  $$('.sand').forEach(q=>q.classList.toggle('on',q.dataset.sand===state.sand));
-  $$('.time').forEach(q=>q.classList.toggle('on',q.dataset.time===state.time));
+  $$('.sand').forEach(q=>{q.classList.toggle('on',q.dataset.sand===state.sand);q.setAttribute('aria-pressed',q.dataset.sand===state.sand)});
+  $$('.time').forEach(q=>{q.classList.toggle('on',q.dataset.time===state.time);q.setAttribute('aria-pressed',q.dataset.time===state.time)});
   $('#shape').value=state.shape;
 }
 $$('.time').forEach(b=>b.onclick=()=>{state.time=b.dataset.time;heightDirty=true;applyUI();render();syncHash()});
