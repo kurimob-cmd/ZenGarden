@@ -22,3 +22,4 @@
 ## 姉妹ツール
 
 [家紋メーカー](https://kurimob-cmd.github.io/KamonMaker/) · [和柄メーカー](https://kurimob-cmd.github.io/WagaraMaker/) · [和色メーカー](https://kurimob-cmd.github.io/WairoMaker/) · [和音ミキサー](https://kurimob-cmd.github.io/WaonMixer/) · [お守りメーカー](https://kurimob-cmd.github.io/OmamoriMaker/) · [駅名標メーカー](https://kurimob-cmd.github.io/EkinameMaker/) · [だるま願いメーカー](https://kurimob-cmd.github.io/DarumaMaker/)
+- 新しいバージョンが出たら、ページ下部に更新通知が表示されます。「更新する」を押すと最新版に切り替わります。

@@ -22,3 +22,4 @@ A quiet zen sand garden in your browser. Rake grooves into the sand, place stone
 ## Sister tools
 
 [Kamon Maker](https://kurimob-cmd.github.io/KamonMaker/) · [Wagara Maker](https://kurimob-cmd.github.io/WagaraMaker/) · [Wairo Maker](https://kurimob-cmd.github.io/WairoMaker/) · [Waon Mixer](https://kurimob-cmd.github.io/WaonMixer/) · [Omamori Maker](https://kurimob-cmd.github.io/OmamoriMaker/) · [Ekiname Maker](https://kurimob-cmd.github.io/EkinameMaker/) · [Daruma Maker](https://kurimob-cmd.github.io/DarumaMaker/)
+- When a new version is available, an update notice appears at the bottom of the page. Tap "Update" to switch to the latest version.
